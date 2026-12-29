@@ -9,26 +9,25 @@ permissions:
 jobs:
   erkek:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python betik/erkek.py
+      - name: Kayıtları al
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          timeout 300m python betik/erkek.py
       - name: Kısa sureleri ve ayet pencerelerini yazıya dök
+        if: always()
         run: |
           pip install -q faster-whisper
           python betik/dokum.py
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: pencere
           path: pencere
-      - name: Değişiklikleri gönder
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add erkek
-          git diff --cached --quiet || git commit -m "Erkek sesiyle Kur'an kayıtlarını ekle"
-          git pull --rebase && git push

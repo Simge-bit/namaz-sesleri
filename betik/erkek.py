@@ -21,10 +21,21 @@ def indir(url, hedef):
                     f.write(parca)
             return
         except (urllib.error.URLError, TimeoutError, ConnectionError) as hata:
-            bekle = 30 * (deneme + 1)
+            # Wikimedia'nın hız sınırına uyulur, sunucu süre bildirirse o kadar beklenir
+            bildirilen = getattr(hata, "headers", None) and hata.headers.get("Retry-After")
+            bekle = max(60 * (deneme + 1), int(bildirilen) if str(bildirilen).isdigit() else 0)
             print("bekleniyor", bekle, hata, flush=True)
             time.sleep(bekle)
-    sys.exit(f"indirilemedi {url}")
+    raise RuntimeError(f"indirilemedi {url}")
+
+
+def kaydet(mesaj):
+    """Yarıda kalırsa emek boşa gitmesin diye ara ara depoya gönderir."""
+    subprocess.run(["git", "add", "erkek"], cwd=K, check=True)
+    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=K).returncode:
+        subprocess.run(["git", "commit", "-q", "-m", mesaj], cwd=K, check=True)
+        subprocess.run(["git", "pull", "-q", "--rebase"], cwd=K, check=True)
+        subprocess.run(["git", "push", "-q"], cwd=K, check=True)
 
 
 def sure_sn(p):
@@ -32,16 +43,28 @@ def sure_sn(p):
                                 capture_output=True, text=True, check=True).stdout)
 
 
-for n in sorted(map(int, liste)):
+# Önce uygulamaya gömülecek kısa sureler ve ayet kesitleri, sonra kısadan uzuna gerisi
+ONCE = [1, 103, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 14, 43, 2]
+sira = ONCE + sorted((n for n in map(int, liste) if n not in ONCE), key=lambda n: liste[str(n)]["sn"])
+eksik, yeni = [], 0
+for n in sira:
     hedef = K / "erkek" / f"{n}.m4a"
     pencereler = [(ad, a) for ad, a in ayetler.items() if a["sure"] == n and not (K / "pencere" / f"{ad}.flac").exists()]
     if hedef.exists() and not pencereler:
         continue
     gecici = pathlib.Path("/tmp") / f"{n}{pathlib.Path(liste[str(n)]['url']).suffix}"
-    indir(liste[str(n)]["url"], gecici)
+    try:
+        indir(liste[str(n)]["url"], gecici)
+    except RuntimeError as hata:
+        print(hata, flush=True)
+        eksik.append(n)
+        continue
     beklenen, gelen = liste[str(n)]["sn"], sure_sn(gecici)
-    if abs(beklenen - gelen) > 3:
-        sys.exit(f"{n}. surenin süresi tutmuyor, beklenen {beklenen}, gelen {gelen}")
+    # Commons süreyi dosya boyutundan tahmin ettiği için birkaç saniye şaşabilir, yarım inen dosya kısa kalır
+    if gelen < beklenen - 3:
+        print(f"{n}. sure kısa geldi, beklenen {beklenen}, gelen {gelen}", flush=True)
+        eksik.append(n)
+        continue
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(gecici), "-vn", "-map_metadata", "-1", "-af", "volume=-3dB",
                     "-ac", "1", "-ar", "24000", "-c:a", "aac", "-b:a", "36k", "-movflags", "+faststart", str(hedef)], check=True)
     for ad, a in pencereler:
@@ -51,4 +74,11 @@ for n in sorted(map(int, liste)):
                         "-ac", "1", "-ar", "24000", str(K / "pencere" / f"{ad}.flac")], check=True)
     gecici.unlink()
     print(n, round(gelen), "sn", hedef.stat().st_size // 1024, "KB", flush=True)
-    time.sleep(4)
+    yeni += 1
+    if yeni % 8 == 0:
+        kaydet("Erkek sesiyle Kur'an kayıtlarını ekle")
+    time.sleep(15)
+
+kaydet("Erkek sesiyle Kur'an kayıtlarını ekle")
+if eksik:
+    sys.exit(f"eksik kalan sureler {eksik}")
