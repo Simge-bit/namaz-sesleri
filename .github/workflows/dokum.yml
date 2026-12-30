@@ -1,0 +1,38 @@
+name: Kısa sureleri ve ayet kesitlerini yazıya dök
+
+on:
+  workflow_dispatch:
+    inputs:
+      calisma:
+        description: Ayet kesitlerinin alındığı erkek.yml çalışmasının numarası
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  dokum:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            betik
+            erkek
+      - uses: actions/download-artifact@v4
+        with:
+          name: pencere
+          path: pencere
+          run-id: ${{ inputs.calisma }}
+          github-token: ${{ github.token }}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q faster-whisper && python betik/dokum.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dokum
+          path: pencere/dokum.json
